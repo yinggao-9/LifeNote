@@ -28,6 +28,23 @@ java tools/TestReportGenerator.java             # regenerate the PNG charts
 Charts: `docs/test-report/*.png`. Browsable reports: `target/site/jacoco/index.html`
 (coverage), `target/reports/surefire.html` (case list).
 
+**Final result (30 November 2026)**
+
+| Measure | Value |
+|---|---|
+| Test classes | 15 |
+| Test cases | **145** |
+| Passed | **145 (100%)** |
+| Failed / errors / skipped | 0 / 0 / 0 |
+| Line coverage (JaCoCo) | **84.4%** (1,236 of 1,465 lines) |
+| Unit / Integration-system / Security / Malicious-intent cases | 84 / 30 / 18 / 13 |
+
+Three unit cases were added after the interim (robust JSON parsing ×2, evening
+reminder catch-up ×1). Coverage moved from 87.2% to 84.4% because the code base
+grew (Web Push channel, reminder e-mail path, UI-support services) while the
+new lines are configuration and best-effort glue. The charts under
+`docs/test-report/` reflect this final run.
+
 ---
 
 ## 1. Unit tests — rules and parsing (81 cases)

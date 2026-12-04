@@ -1,0 +1,70 @@
+# Production stack: nginx (frontend) + Spring Boot backend + PostgreSQL.
+#
+# Usage:
+#   cp .env.example .env    # fill in secrets (chmod 600 .env on the server)
+#   docker compose -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# Local smoke test without a registry: build images first
+#   docker build -t lifenote-backend .
+#   docker build -t lifenote-frontend frontend
+# then the default image names below apply.
+services:
+  db:
+    image: postgres:16
+    container_name: lifenote-db
+    environment:
+      POSTGRES_DB: lifenote
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lifenote"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    # On the server set BACKEND_IMAGE to the pushed ECR URI in .env
+    image: ${BACKEND_IMAGE:-lifenote-backend:latest}
+    container_name: lifenote-backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/lifenote
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:lifenote@localhost}
+      # S3 region - must match the bucket's region (not the ECR region)
+      AWS_REGION: ${AWS_REGION:-eu-north-1}
+      AWS_ACCESS_KEY: ${AWS_ACCESS_KEY:-}
+      AWS_SECRET_KEY: ${AWS_SECRET_KEY:-}
+      AWS_BUCKET: ${AWS_BUCKET:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+    restart: unless-stopped
+
+  frontend:
+    # On the server set FRONTEND_IMAGE to the pushed ECR URI in .env
+    image: ${FRONTEND_IMAGE:-lifenote-frontend:latest}
+    container_name: lifenote-frontend
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    restart: unless-stopped
+
+volumes:
+  pgdata:

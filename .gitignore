@@ -20,3 +20,14 @@ Thumbs.db
 # Frontend
 node_modules/
 dist/
+frontend/dev-dist/
+
+# Coursework paperwork and report/presentation assets - never push
+*.docx
+*.pptx
+docs/presentation/
+docs/report-figures/
+
+# Local-only tools
+tools/
+frontend/scripts/make-presentation.mjs
