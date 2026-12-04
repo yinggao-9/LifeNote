@@ -1,36 +1,24 @@
-import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { listReminders } from '../api/reminders';
+import { syncPushSubscription } from '../utils/push';
+import Logo from './Logo';
+import Avatar from './Avatar';
+import TabBar from './TabBar';
+import TaskDetailSheet from './TaskDetailSheet';
+import CandidateReviewSheet from './CandidateReviewSheet';
+import InstallPrompt from './InstallPrompt';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Board', end: true },
-  { to: '/tasks', label: 'Tasks' },
-  { to: '/documents', label: 'Documents' },
-  { to: '/reminders', label: 'Reminders' },
-  { to: '/summary', label: 'Summary' },
-  { to: '/postponements', label: 'Postponements' },
-  { to: '/settings', label: 'Settings' },
-];
-
-// App shell: sidebar navigation, top bar with unread count and logout.
+// App shell: centered mobile-app column, fixed bottom tab bar and
+// global sheets (task detail / AI review) deep-linked with ?task= / ?doc=.
 export default function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const [unread, setUnread] = useState(0);
 
+  // Re-report an existing push subscription after login on this device.
   useEffect(() => {
-    let cancelled = false;
-    listReminders(true)
-      .then((rows) => {
-        if (!cancelled) setUnread(rows.length);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [location.pathname]);
+    syncPushSubscription().catch(() => {});
+  }, []);
 
   async function handleLogout() {
     await logout();
@@ -38,54 +26,49 @@ export default function Layout() {
   }
 
   return (
-    <div className="flex h-full">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 bg-white">
-        <div className="px-5 py-6">
-          <h1 className="text-xl font-bold text-brand-600">LifeNote</h1>
-          <p className="mt-1 text-xs text-slate-400">Turn material into tasks</p>
-        </div>
-        <nav className="flex-1 space-y-1 px-3">
-          {NAV_ITEMS.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `block rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  isActive
-                    ? 'bg-brand-50 text-brand-700'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`
-              }
+    <div className="flex min-h-full flex-col">
+      <header className="sticky top-0 z-30 border-b border-zinc-200/70 bg-white/85 backdrop-blur-md">
+        <div className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between px-4">
+          <Link to="/" className="flex items-center gap-2.5">
+            <Logo className="h-8 w-8" />
+            <span className="text-lg font-bold tracking-tight text-zinc-900">LifeNote</span>
+          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/me"
+              className="flex items-center gap-2 rounded-full border border-zinc-200 bg-white py-1 pl-1 pr-3 transition hover:bg-zinc-50"
             >
-              <span className="flex items-center justify-between">
-                {item.label}
-                {item.to === '/reminders' && unread > 0 && (
-                  <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-xs text-white">
-                    {unread}
-                  </span>
-                )}
+              <Avatar name={user?.username} className="h-7 w-7" />
+              <span className="max-w-28 truncate text-sm font-medium text-zinc-700">
+                {user?.username}
               </span>
-            </NavLink>
-          ))}
-        </nav>
-      </aside>
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Sign out"
+              title="Sign out"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 transition hover:bg-zinc-50 hover:text-zinc-800"
+            >
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M7 2.5H4a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 4 15.5h3" />
+                <path d="M11.5 12.5L15 9l-3.5-3.5M15 9H7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-end gap-4 border-b border-slate-200 bg-white px-6 py-3">
-          <span className="text-sm text-slate-600">{user?.username}</span>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-          >
-            Sign out
-          </button>
-        </header>
-        <main className="flex-1 overflow-y-auto p-6">
-          <Outlet />
-        </main>
-      </div>
+      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-28 pt-6">
+        <Outlet />
+      </main>
+
+      <TabBar />
+
+      <TaskDetailSheet />
+      <CandidateReviewSheet />
+
+      <InstallPrompt />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../api/client';
 import { formatValidationErrors, messageForCode } from '../utils/errors';
 import ErrorBanner from '../components/ErrorBanner';
+import AuthShell from '../components/AuthShell';
 
 export default function Register() {
   const { user, register, login } = useAuth();
@@ -21,10 +22,16 @@ export default function Register() {
     e.preventDefault();
     setError('');
     setBusy(true);
+    // Read values from the form itself: browser autofill can fill the
+    // fields without firing onChange, leaving React state stale.
+    const form = e.currentTarget;
+    const emailValue = form.elements.email.value.trim();
+    const usernameValue = form.elements.username.value.trim();
+    const passwordValue = form.elements.password.value;
     try {
-      await register(email, username, password);
+      await register(emailValue, usernameValue, passwordValue);
       // Sign in right after a successful registration.
-      await login(email, password);
+      await login(emailValue, passwordValue);
       navigate('/');
     } catch (err) {
       if (err instanceof ApiError && err.code === 400 && err.data) {
@@ -40,63 +47,69 @@ export default function Register() {
   }
 
   return (
-    <div className="flex min-h-full items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-xl bg-white p-8 shadow-sm">
-        <h1 className="text-2xl font-bold text-slate-900">Create your account</h1>
-        <p className="mt-1 text-sm text-slate-500">Start turning material into tasks</p>
-        <ErrorBanner message={error} onDismiss={() => setError('')} />
-
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <label className="block text-sm font-medium text-slate-700">
-            Email
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              maxLength={254}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
-            />
-          </label>
-          <label className="block text-sm font-medium text-slate-700">
-            Username
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              minLength={2}
-              maxLength={30}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
-            />
-          </label>
-          <label className="block text-sm font-medium text-slate-700">
-            Password (at least 8 characters)
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-          >
-            {busy ? 'Creating account...' : 'Create account'}
-          </button>
-        </form>
-
-        <p className="mt-6 text-center text-sm text-slate-500">
+    <AuthShell
+      title="Create your account"
+      subtitle="Start turning material into tasks"
+      footer={
+        <p>
           Already have an account?{' '}
-          <Link to="/login" className="font-medium text-brand-600 hover:underline">
+          <Link to="/login" className="font-medium text-zinc-900 underline underline-offset-2">
             Sign in
           </Link>
         </p>
-      </div>
-    </div>
+      }
+    >
+      <ErrorBanner message={error} onDismiss={() => setError('')} />
+
+      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <label className="block text-sm font-medium text-zinc-700">
+          Email
+          <input
+            type="email"
+            name="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            maxLength={254}
+            className="mt-1.5 w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm shadow-sm transition focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+          />
+        </label>
+        <label className="block text-sm font-medium text-zinc-700">
+          Username
+          <input
+            type="text"
+            name="username"
+            autoComplete="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            minLength={2}
+            maxLength={30}
+            className="mt-1.5 w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm shadow-sm transition focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+          />
+        </label>
+        <label className="block text-sm font-medium text-zinc-700">
+          Password (at least 8 characters)
+          <input
+            type="password"
+            name="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            minLength={8}
+            className="mt-1.5 w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm shadow-sm transition focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={busy}
+          className="w-full rounded-xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-black disabled:opacity-50"
+        >
+          {busy ? 'Creating account...' : 'Create account'}
+        </button>
+      </form>
+    </AuthShell>
   );
 }

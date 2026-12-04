@@ -30,6 +30,18 @@ export function fullTime(timeString) {
   return timeString.length === 5 ? `${timeString}:00` : timeString;
 }
 
+// 'yyyy-MM-dd' -> 'Today' / 'Yesterday' / 'Nov 19' style label.
+export function relativeDay(dateString) {
+  const d = parseDate(dateString);
+  if (!d) return '';
+  const today = parseDate(todayString());
+  const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
+  if (diff === 0) return 'Today';
+  if (diff === -1) return 'Yesterday';
+  if (diff === 1) return 'Tomorrow';
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 // ISO instant -> local datetime string for display.
 export function formatInstant(instant) {
   if (!instant) return '';

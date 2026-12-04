@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import ErrorBanner from './ErrorBanner';
+import TimePicker from './TimePicker';
 import { ApiError } from '../api/client';
 import { formatValidationErrors, messageForCode } from '../utils/errors';
 import { fullTime, todayString } from '../utils/format';
@@ -66,22 +67,22 @@ export default function TaskFormModal({ open, initial, onClose, onSubmit, busy }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 animate-fade-in">
       <form
         onSubmit={handleSubmit}
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
       >
-        <h2 className="text-lg font-semibold text-slate-900">
+        <h2 className="text-lg font-semibold text-zinc-900">
           {isEdit ? 'Edit task' : 'New task'}
         </h2>
         {isEdit && (
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-zinc-500">
             Empty place and notes clear those fields. An empty time keeps the previous time.
           </p>
         )}
         <ErrorBanner message={error} onDismiss={() => setError('')} />
 
-        <label className="mt-4 block text-sm font-medium text-slate-700">
+        <label className="mt-4 block text-sm font-medium text-zinc-700">
           Title
           <input
             type="text"
@@ -89,60 +90,52 @@ export default function TaskFormModal({ open, initial, onClose, onSubmit, busy }
             onChange={(e) => setTitle(e.target.value)}
             maxLength={200}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
           />
         </label>
 
         <div className="mt-4 grid grid-cols-2 gap-4">
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-medium text-zinc-700">
             Due date
             <input
               type="date"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
               required
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
             />
           </label>
-          <label className="block text-sm font-medium text-slate-700">
-            Due time
-            <input
-              type="time"
-              value={dueTime}
-              onChange={(e) => setDueTime(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
-            />
-          </label>
+          <TimePicker label="Due time" value={dueTime} onChange={setDueTime} />
         </div>
 
-        <label className="mt-4 block text-sm font-medium text-slate-700">
+        <label className="mt-4 block text-sm font-medium text-zinc-700">
           Place
           <input
             type="text"
             value={place}
             onChange={(e) => setPlace(e.target.value)}
             maxLength={200}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
           />
         </label>
 
-        <label className="mt-4 block text-sm font-medium text-slate-700">
+        <label className="mt-4 block text-sm font-medium text-zinc-700">
           Documents to bring (one per line)
           <textarea
             value={docsText}
             onChange={(e) => setDocsText(e.target.value)}
             rows={3}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
           />
         </label>
 
-        <label className="mt-4 block text-sm font-medium text-slate-700">
+        <label className="mt-4 block text-sm font-medium text-zinc-700">
           Notes
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={3}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
           />
         </label>
 
@@ -150,7 +143,7 @@ export default function TaskFormModal({ open, initial, onClose, onSubmit, busy }
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-zinc-300 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
           >
             Cancel
           </button>

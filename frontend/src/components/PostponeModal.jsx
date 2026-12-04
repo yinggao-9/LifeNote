@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import ErrorBanner from './ErrorBanner';
+import TimePicker from './TimePicker';
 import { ApiError } from '../api/client';
 import { messageForCode } from '../utils/errors';
 import { fullTime, todayString } from '../utils/format';
@@ -40,20 +41,20 @@ export default function PostponeModal({ open, task, onClose, onDone, postpone })
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 animate-fade-in">
       <form
         onSubmit={handleSubmit}
         className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl"
       >
-        <h2 className="text-lg font-semibold text-slate-900">Postpone task</h2>
-        <p className="mt-1 text-sm text-slate-600">
+        <h2 className="text-lg font-semibold text-zinc-900">Postpone task</h2>
+        <p className="mt-1 text-sm text-zinc-600">
           "{task.title}" is currently due on {task.dueDate}
           {task.dueTime ? ` at ${task.dueTime.slice(0, 5)}` : ''}. The old entry is kept as
           history and a copy moves to the new date.
         </p>
         <ErrorBanner message={error} onDismiss={() => setError('')} />
 
-        <label className="mt-4 block text-sm font-medium text-slate-700">
+        <label className="mt-4 block text-sm font-medium text-zinc-700">
           New due date
           <input
             type="date"
@@ -61,24 +62,22 @@ export default function PostponeModal({ open, task, onClose, onDone, postpone })
             min={todayString()}
             onChange={(e) => setDueDate(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
           />
         </label>
-        <label className="mt-4 block text-sm font-medium text-slate-700">
-          New due time (optional, keeps the original time when empty)
-          <input
-            type="time"
+        <div className="mt-4">
+          <TimePicker
+            label="New due time (optional, keeps the original time when empty)"
             value={dueTime}
-            onChange={(e) => setDueTime(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+            onChange={setDueTime}
           />
-        </label>
+        </div>
 
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-zinc-300 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
           >
             Cancel
           </button>

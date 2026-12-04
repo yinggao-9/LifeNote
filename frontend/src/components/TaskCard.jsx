@@ -1,19 +1,23 @@
-import { Link } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import StatusBadge from './StatusBadge';
 import { shortTime, formatDateDisplay } from '../utils/format';
 
-// Compact task card used on the board and list views.
+// Compact task card. Tapping it opens the task detail sheet (deep-linked
+// via the ?task= search param so it survives refresh/share).
 export default function TaskCard({ task }) {
+  const [, setSearchParams] = useSearchParams();
+
   return (
-    <Link
-      to={`/tasks/${task.id}`}
-      className="block rounded-lg border border-slate-200 bg-white p-3 shadow-sm transition hover:border-brand-500 hover:shadow"
+    <button
+      type="button"
+      onClick={() => setSearchParams({ task: task.id })}
+      className="block w-full rounded-2xl border border-zinc-200/80 bg-white p-3.5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-md"
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="font-medium text-slate-900 leading-snug">{task.title}</p>
+        <p className="font-medium leading-snug text-zinc-900">{task.title}</p>
         <StatusBadge value={task.status} />
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
         <span>{formatDateDisplay(task.dueDate)}</span>
         {task.dueTime && <span>{shortTime(task.dueTime)}</span>}
         {task.place && <span>{task.place}</span>}
@@ -21,9 +25,9 @@ export default function TaskCard({ task }) {
       <div className="mt-2 flex items-center gap-2">
         <StatusBadge value={task.source} />
         {task.postponedFromTaskId && (
-          <span className="text-xs text-amber-600">Postponed from earlier</span>
+          <span className="text-xs text-warn-600">Postponed from earlier</span>
         )}
       </div>
-    </Link>
+    </button>
   );
 }
