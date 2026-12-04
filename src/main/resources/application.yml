@@ -12,9 +12,18 @@ spring:
       org.springframework.ai.model.deepseek.autoconfigure.DeepSeekChatAutoConfiguration,
       org.springframework.ai.model.chat.client.autoconfigure.ChatClientAutoConfiguration
   datasource:
-    url: jdbc:postgresql://localhost:5432/lifenote
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/lifenote}
     username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD:123456}
+  mail:
+    # reminder emails are best-effort; empty credentials just disable sending
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
   jpa:
     hibernate:
       # schema is owned by Flyway; Hibernate only checks that the mappings match
@@ -35,6 +44,12 @@ jwt:
   token-name: token
 
 app:
+  push:
+    # VAPID keys for Web Push; when empty the push channel is disabled
+    # (in-app + optional email only). Generate with: npx web-push generate-vapid-keys
+    vapid-public-key: ${VAPID_PUBLIC_KEY:}
+    vapid-private-key: ${VAPID_PRIVATE_KEY:}
+    subject: ${VAPID_SUBJECT:mailto:lifenote@localhost}
   s3:
     region: ${AWS_REGION:eu-north-1}
     access-key: ${AWS_ACCESS_KEY:}
@@ -49,6 +64,12 @@ spring.ai:
     chat:
       options:
         model: gpt-4o-mini
-  # DeepSeek credentials and options live in local-secrets.yml under
-  # spring.ai.deepseek. When that key is absent the deepseek bean in AiConfig
-  # is skipped and the app runs on OpenAI alone.
+  # DeepSeek credentials can come from env vars (prod) or local-secrets.yml
+  # (local dev, which takes precedence over this file). When no key is set the
+  # deepseek bean in AiConfig is skipped and the app runs on OpenAI alone.
+  deepseek:
+    api-key: ${DEEPSEEK_API_KEY:}
+    base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+    chat:
+      options:
+        model: ${DEEPSEEK_MODEL:deepseek-flash}

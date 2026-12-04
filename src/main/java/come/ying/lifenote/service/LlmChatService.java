@@ -41,7 +41,7 @@ public class LlmChatService {
     public String preferredModelFor(UUID userId) {
         String preferred = settingsRepository.findById(userId)
                 .map(UserSetting::getAiModel)
-                .orElse("gpt");
+                .orElse("deepseek");
         if (clients.containsKey(preferred)) {
             return preferred;
         }
@@ -105,10 +105,17 @@ public class LlmChatService {
 
     private String firstAvailableKey() {
         requireConfigured();
+        // DeepSeek is the house default when nothing else is chosen.
+        if (clients.containsKey("deepseek")) {
+            return "deepseek";
+        }
         return clients.keySet().iterator().next();
     }
 
     private LlmClient firstClient() {
+        if (clients.containsKey("deepseek")) {
+            return clients.get("deepseek");
+        }
         return clients.values().iterator().next();
     }
 }

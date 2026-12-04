@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * Talks to the LLM and nothing else: no database, no S3. All calls go
@@ -31,7 +32,7 @@ public class AiExtractionService {
     private static final Logger log = LoggerFactory.getLogger(AiExtractionService.class);
 
     /** Bump when the prompt changes so evaluation reports can name the exact version. */
-    public static final String PROMPT_VERSION = "v1.0";
+    public static final String PROMPT_VERSION = "v1.1";
 
     /**
      * raw    - the model's verbatim reply (persisted into ai_runs.raw_output)
@@ -75,6 +76,8 @@ public class AiExtractionService {
                 ]
 
                 RULES:
+                0. When the input is an image, read the text inside it first
+                   and extract the tasks from what you read.
                 1. Convert every date into absolute yyyy-MM-dd. TODAY is %s.
                    ("next Friday", "the day after tomorrow", "20/12" must all become an absolute date.)
                 2. If a date cannot be found, set dueDate to null. NEVER invent one.
@@ -114,20 +117,88 @@ public class AiExtractionService {
         }
     }
 
-    /** Models sometimes wrap the array in ```json fences; strip them before parsing. */
+    /** A reply that is clearly a "found nothing" statement rather than JSON. */
+    private static final Pattern NO_RESULT =
+            Pattern.compile("^\\s*(no|nothing)\\b.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
+    /**
+     * Models sometimes wrap the array in ```json fences or introduce it with
+     * a sentence. Strip fences first, then fall back to the first balanced
+     * [...] block, and treat a plain "No ..." answer as an empty result - the
+     * model saying there is nothing to do is not an error.
+     */
     private List<ExtractedTask> parse(String raw) {
-        try {
-            String cleaned = raw == null ? "[]" : raw.trim();
-            if (cleaned.startsWith("```")) {
-                cleaned = cleaned.replaceAll("^```[a-zA-Z]*\\s*", "")
-                                 .replaceAll("```\\s*$", "").trim();
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        String cleaned = raw.trim();
+        if (cleaned.startsWith("```")) {
+            cleaned = cleaned.replaceAll("^```[a-zA-Z]*\\s*", "")
+                             .replaceAll("```\\s*$", "").trim();
+        }
+        List<ExtractedTask> tasks = tryParseArray(cleaned);
+        if (tasks != null) {
+            return tasks;
+        }
+        String block = firstJsonArrayBlock(cleaned);
+        if (block != null) {
+            tasks = tryParseArray(block);
+            if (tasks != null) {
+                return tasks;
             }
-            List<ExtractedTask> tasks =
-                    objectMapper.readValue(cleaned, new TypeReference<>() {});
+        }
+        if (NO_RESULT.matcher(cleaned).matches()) {
+            return List.of();
+        }
+        // raw is saved by the caller, so a bad reply stays inspectable after the fact
+        throw new BusinessException(1205, "AI returned invalid JSON: " + snippet(cleaned));
+    }
+
+    private List<ExtractedTask> tryParseArray(String text) {
+        try {
+            List<ExtractedTask> tasks = objectMapper.readValue(text, new TypeReference<>() {});
             return tasks == null ? List.of() : tasks;
         } catch (Exception e) {
-            // raw is saved by the caller, so a bad reply stays inspectable after the fact
-            throw new BusinessException(1205, "AI returned invalid JSON: " + e.getMessage());
+            return null;
         }
+    }
+
+    /** The first top-level [...] block, string- and escape-aware; null when absent. */
+    private static String firstJsonArrayBlock(String text) {
+        int start = text.indexOf('[');
+        if (start < 0) {
+            return null;
+        }
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+            } else if (c == '[') {
+                depth++;
+            } else if (c == ']') {
+                depth--;
+                if (depth == 0) {
+                    return text.substring(start, i + 1);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String snippet(String text) {
+        return text.length() <= 200 ? text : text.substring(0, 200) + "...";
     }
 }

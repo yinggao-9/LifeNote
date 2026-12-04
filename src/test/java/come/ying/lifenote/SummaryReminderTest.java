@@ -161,7 +161,7 @@ class SummaryReminderTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void eveningDigestListsOpenTasksAndDoesNotRepeat() throws Exception {
+    void eveningDigestSummarisesOpenTasksAndDoesNotRepeat() throws Exception {
         TestUser user = createUser();
         String now = LocalTime.now(ZoneId.of("Europe/Dublin")).withSecond(0).withNano(0).format(HMS);
         auth(user, put("/api/users/me/settings")
@@ -184,10 +184,9 @@ class SummaryReminderTest extends AbstractIntegrationTest {
                 .andReturn();
         Map<?, ?> digest = (Map<?, ?>) dataList(list).get(0);
         assertEquals("EVENING", digest.get("type"));
+        assertEquals("You still have unfinished tasks", digest.get("title"));
         String body = digest.get("body").toString();
-        assertTrue(body.contains("Still open today"), body);
-        assertTrue(body.contains("open task one"), body);
-        assertTrue(body.contains("open task two"), body);
+        assertTrue(body.contains("2 unfinished tasks"), body);
         verify(reminderEmailService, times(1)).send(any());
     }
 

@@ -46,9 +46,10 @@ class ReminderServiceTest {
     private final TaskRepository tasks = mock(TaskRepository.class);
     private final UserSettingsRepository settings = mock(UserSettingsRepository.class);
     private final ReminderEmailService email = mock(ReminderEmailService.class);
+    private final WebPushService webPush = mock(WebPushService.class);
 
     private final ReminderService service =
-            new ReminderService(reminders, tasks, settings, email);
+            new ReminderService(reminders, tasks, settings, email, webPush);
 
     private static Task dueTask(UUID userId, LocalDate due) {
         Task t = new Task();
@@ -157,8 +158,8 @@ class ReminderServiceTest {
                 any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
                 .thenReturn(false);
         Task open = dueTask(userId, LocalDate.now(ZoneId.of("UTC")));
-        when(tasks.findByUserIdAndDueDateAndStatus(
-                any(UUID.class), any(LocalDate.class), eq(TaskStatus.TODO)))
+        when(tasks.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
+                any(UUID.class), eq(TaskStatus.TODO), any(LocalDate.class)))
                 .thenReturn(List.of(open));
 
         service.generateEveningReminders();
@@ -166,8 +167,10 @@ class ReminderServiceTest {
         ArgumentCaptor<Reminder> captor = ArgumentCaptor.forClass(Reminder.class);
         verify(reminders, times(1)).save(captor.capture());
         assertEquals(ReminderType.EVENING, captor.getValue().getType());
-        assertTrue(captor.getValue().getBody().contains(open.getTitle()));
+        assertEquals("You still have unfinished tasks", captor.getValue().getTitle());
+        assertTrue(captor.getValue().getBody().contains("1 unfinished task"));
         verify(email, times(1)).send(any(Reminder.class));
+        verify(webPush, times(1)).send(any(Reminder.class));
     }
 
     @Test
@@ -180,6 +183,26 @@ class ReminderServiceTest {
         service.generateEveningReminders();
 
         verify(reminders, never()).save(any(Reminder.class));
+    }
+
+    @Test
+    void eveningDigestCatchesUpWhenTheExactMinuteWasMissed() {
+        // configured time already passed earlier today -> still generated
+        UUID userId = UUID.randomUUID();
+        LocalTime earlier = LocalTime.now(ZoneId.of("UTC")).minusHours(3).withSecond(0).withNano(0);
+        when(settings.findAll())
+                .thenReturn(List.of(setting(userId, "UTC", earlier)));
+        when(reminders.existsByUserIdAndRemindForDateAndType(
+                any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
+                .thenReturn(false);
+        Task open = dueTask(userId, LocalDate.now(ZoneId.of("UTC")).minusDays(1));
+        when(tasks.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
+                any(UUID.class), eq(TaskStatus.TODO), any(LocalDate.class)))
+                .thenReturn(List.of(open));
+
+        service.generateEveningReminders();
+
+        verify(reminders, times(1)).save(any(Reminder.class));
     }
 
     @Test
@@ -198,7 +221,7 @@ class ReminderServiceTest {
     }
 
     @Test
-    void eveningBodyListsUpToTenOpenTasks() {
+    void eveningBodyCountsOpenAndOverdueTasks() {
         UUID userId = UUID.randomUUID();
         LocalTime nowUtc = LocalTime.now(ZoneId.of("UTC")).withSecond(0).withNano(0);
         when(settings.findAll())
@@ -206,24 +229,25 @@ class ReminderServiceTest {
         when(reminders.existsByUserIdAndRemindForDateAndType(
                 any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
                 .thenReturn(false);
-        List<Task> twelve = java.util.stream.IntStream.range(0, 12)
-                .mapToObj(i -> dueTask(userId, LocalDate.now(ZoneId.of("UTC"))))
-                .toList();
-        when(tasks.findByUserIdAndDueDateAndStatus(
-                any(UUID.class), any(LocalDate.class), eq(TaskStatus.TODO)))
-                .thenReturn(twelve);
+        LocalDate today = LocalDate.now(ZoneId.of("UTC"));
+        when(tasks.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
+                any(UUID.class), eq(TaskStatus.TODO), any(LocalDate.class)))
+                .thenReturn(List.of(
+                        dueTask(userId, today.minusDays(3)),
+                        dueTask(userId, today.minusDays(1)),
+                        dueTask(userId, today)));
 
         service.generateEveningReminders();
 
         ArgumentCaptor<Reminder> captor = ArgumentCaptor.forClass(Reminder.class);
         verify(reminders).save(captor.capture());
         String body = captor.getValue().getBody();
-        assertTrue(body.contains("...and 2 more"), body);
-        assertEquals(10, body.lines().filter(l -> l.startsWith("- ")).count());
+        assertTrue(body.contains("3 unfinished tasks"), body);
+        assertTrue(body.contains("2 overdue"), body);
     }
 
     @Test
-    void emptyEveningBodySaysNothingLeft() {
+    void eveningDigestStaysSilentWhenNothingIsOpen() {
         UUID userId = UUID.randomUUID();
         LocalTime nowUtc = LocalTime.now(ZoneId.of("UTC")).withSecond(0).withNano(0);
         when(settings.findAll())
@@ -231,15 +255,15 @@ class ReminderServiceTest {
         when(reminders.existsByUserIdAndRemindForDateAndType(
                 any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
                 .thenReturn(false);
-        when(tasks.findByUserIdAndDueDateAndStatus(
-                any(UUID.class), any(LocalDate.class), eq(TaskStatus.TODO)))
+        when(tasks.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
+                any(UUID.class), eq(TaskStatus.TODO), any(LocalDate.class)))
                 .thenReturn(List.of());
 
         service.generateEveningReminders();
 
-        ArgumentCaptor<Reminder> captor = ArgumentCaptor.forClass(Reminder.class);
-        verify(reminders).save(captor.capture());
-        assertTrue(captor.getValue().getBody().contains("Nothing left open today"));
+        verify(reminders, never()).save(any(Reminder.class));
+        verify(email, never()).send(any(Reminder.class));
+        verify(webPush, never()).send(any(Reminder.class));
     }
 
     // ---------- bell panel API ----------

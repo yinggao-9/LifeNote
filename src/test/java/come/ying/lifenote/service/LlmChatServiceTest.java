@@ -77,13 +77,13 @@ class LlmChatServiceTest {
     }
 
     @Test
-    void preferredModelDefaultsToGptWithoutSettings() {
+    void preferredModelDefaultsToDeepseekWithoutSettings() {
         when(settings.findById(any(UUID.class))).thenReturn(Optional.empty());
 
         String preferred = service(bothProviders(answering("x"), answering("y")))
                 .preferredModelFor(UUID.randomUUID());
 
-        assertEquals("gpt", preferred);
+        assertEquals("deepseek", preferred);
     }
 
     @Test
@@ -96,7 +96,7 @@ class LlmChatServiceTest {
         String preferred = service(bothProviders(answering("x"), answering("y")))
                 .preferredModelFor(UUID.randomUUID());
 
-        assertEquals("gpt", preferred);
+        assertEquals("deepseek", preferred);
     }
 
     // ---------- chat / fallback ----------

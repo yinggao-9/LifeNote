@@ -33,21 +33,22 @@ import java.util.stream.Collectors;
 @Service
 public class ReminderService {
 
-    private static final int EVENING_LIST_CAP = 10;
-
     private final ReminderRepository reminderRepository;
     private final TaskRepository taskRepository;
     private final UserSettingsRepository settingsRepository;
     private final ReminderEmailService emailService;
+    private final WebPushService webPushService;
 
     public ReminderService(ReminderRepository reminderRepository,
                            TaskRepository taskRepository,
                            UserSettingsRepository settingsRepository,
-                           ReminderEmailService emailService) {
+                           ReminderEmailService emailService,
+                           WebPushService webPushService) {
         this.reminderRepository = reminderRepository;
         this.taskRepository = taskRepository;
         this.settingsRepository = settingsRepository;
         this.emailService = emailService;
+        this.webPushService = webPushService;
     }
 
     // ---------- API ----------
@@ -106,6 +107,7 @@ public class ReminderService {
             reminder.setRead(false);
             reminderRepository.save(reminder);
             emailService.send(reminder);
+            webPushService.send(reminder);
             created++;
         }
         if (created > 0) {
@@ -115,12 +117,20 @@ public class ReminderService {
 
     /**
      * Evening pass: runs every minute and fires for a user once the clock in
-     * their zone hits their configured eveningReminderTime.
+     * their zone has reached their configured eveningReminderTime. Matching
+     * is "at or after" on purpose: if the server missed the exact minute
+     * (restart, slow tick, downtime) the digest is created on the next run,
+     * so every day still gets exactly one row (deduped below).
+     *
+     * The nudge only fires when something is actually open - tasks due today
+     * plus anything overdue that may have been forgotten or never marked
+     * done. Quiet days stay quiet. The message is deliberately short: the
+     * point is a push/email linking back to the app, not an in-app list.
      */
     public void generateEveningReminders() {
         for (UserSetting setting : settingsRepository.findAll()) {
             LocalTime now = LocalTime.now(zoneOf(setting)).withSecond(0).withNano(0);
-            if (!now.equals(setting.getEveningReminderTime().withSecond(0).withNano(0))) {
+            if (now.isBefore(setting.getEveningReminderTime().withSecond(0).withNano(0))) {
                 continue;
             }
             LocalDate localToday = LocalDate.now(zoneOf(setting));
@@ -129,19 +139,24 @@ public class ReminderService {
                     userId, localToday, ReminderType.EVENING)) {
                 continue;
             }
-            List<Task> open = taskRepository.findByUserIdAndDueDateAndStatus(
-                    userId, localToday, TaskStatus.TODO);
+            List<Task> open = taskRepository.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
+                    userId, TaskStatus.TODO, localToday);
+            if (open.isEmpty()) {
+                continue;
+            }
+            long overdue = open.stream().filter(t -> t.getDueDate().isBefore(localToday)).count();
 
             Reminder reminder = new Reminder();
             reminder.setUserId(userId);
             reminder.setTaskId(null);
             reminder.setType(ReminderType.EVENING);
             reminder.setRemindForDate(localToday);
-            reminder.setTitle(truncate("Evening check-in - " + localToday, 200));
-            reminder.setBody(eveningBody(open));
+            reminder.setTitle(truncate("You still have unfinished tasks", 200));
+            reminder.setBody(eveningBody(open.size(), overdue));
             reminder.setRead(false);
             reminderRepository.save(reminder);
             emailService.send(reminder);
+            webPushService.send(reminder);
             log.info("created evening reminder for {}", userId);
         }
     }
@@ -167,18 +182,14 @@ public class ReminderService {
         return body.toString().stripTrailing();
     }
 
-    private static String eveningBody(List<Task> open) {
-        if (open.isEmpty()) {
-            return "Nothing left open today. Nice work.";
+    private static String eveningBody(int openCount, long overdueCount) {
+        StringBuilder body = new StringBuilder("You have ")
+                .append(openCount)
+                .append(" unfinished task").append(openCount == 1 ? "" : "s");
+        if (overdueCount > 0) {
+            body.append(" (").append(overdueCount).append(" overdue)");
         }
-        StringBuilder body = new StringBuilder("Still open today:");
-        List<Task> shown = open.subList(0, Math.min(open.size(), EVENING_LIST_CAP));
-        for (Task task : shown) {
-            body.append("\n- ").append(task.getTitle());
-        }
-        if (open.size() > shown.size()) {
-            body.append("\n...and ").append(open.size() - shown.size()).append(" more");
-        }
+        body.append(". Open LifeNote to review them.");
         return body.toString();
     }
 

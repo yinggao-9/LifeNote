@@ -25,4 +25,7 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
 
     /** Scheduler: one user's open tasks for the evening digest. */
     List<Task> findByUserIdAndDueDateAndStatus(UUID userId, LocalDate dueDate, TaskStatus status);
+
+    List<Task> findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
+            UUID userId, TaskStatus status, LocalDate dueDate);
 }

@@ -150,6 +150,30 @@
             <version>0.12.5</version>
             <scope>runtime</scope>
         </dependency>
+        <!-- Web Push (VAPID + aesgcm payload encryption) -->
+        <dependency>
+            <groupId>nl.martijndwars</groupId>
+            <artifactId>web-push</artifactId>
+            <version>5.1.2</version>
+        </dependency>
+        <!-- JCE provider required by web-push for ECDH/HKDF -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk15on</artifactId>
+            <version>1.70</version>
+        </dependency>
+        <!-- compile-scope: web-push's own transitive deps are runtime-scoped,
+             but PushService.send() exposes these types in its signature -->
+        <dependency>
+            <groupId>org.apache.httpcomponents</groupId>
+            <artifactId>httpcore</artifactId>
+            <version>4.4.16</version>
+        </dependency>
+        <dependency>
+            <groupId>org.bitbucket.b_c</groupId>
+            <artifactId>jose4j</artifactId>
+            <version>0.7.9</version>
+        </dependency>
     </dependencies>
     <dependencyManagement>
         <dependencies>

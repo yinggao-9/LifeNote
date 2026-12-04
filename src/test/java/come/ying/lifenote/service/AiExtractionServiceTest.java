@@ -169,6 +169,32 @@ class AiExtractionServiceTest {
     }
 
     @Test
+    void noResultProseYieldsEmptyDraftList() {
+        // "No tasks in this image" is a legitimate empty answer, not an error
+        answerWith("No tasks could be extracted from the image.", "gpt", "gpt-4o-mini");
+
+        AiExtractionService.AiExtraction result =
+                service.extract("gpt", null, new byte[]{1}, "image/png");
+
+        assertTrue(result.tasks().isEmpty());
+        verify(llm, times(1)).chat(anyString(), anyString(), any());
+    }
+
+    @Test
+    void jsonArrayEmbeddedInProseIsExtracted() {
+        String prose = "Here is the JSON you asked for:\n"
+                + "[{\"title\":\"call the dentist\",\"dueDate\":null,\"dueTime\":null,"
+                + "\"place\":null,\"documentsToBring\":[],\"notes\":null,\"confidence\":0.8}]";
+        answerWith(prose, "gpt", "gpt-4o-mini");
+
+        AiExtractionService.AiExtraction result =
+                service.extract("gpt", "call the dentist", null, null);
+
+        assertEquals(1, result.tasks().size());
+        assertEquals("call the dentist", result.tasks().get(0).getTitle());
+    }
+
+    @Test
     void preferredModelDelegatesToTheChatService() {
         UUID userId = UUID.randomUUID();
         when(llm.preferredModelFor(userId)).thenReturn("deepseek");
