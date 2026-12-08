@@ -1,5 +1,9 @@
 package come.ying.lifenote;
 
+import come.ying.lifenote.common.enums.ReminderType;
+import come.ying.lifenote.entity.Reminder;
+import come.ying.lifenote.repository.ReminderRepository;
+import come.ying.lifenote.repository.UserRepository;
 import come.ying.lifenote.service.LlmChatService;
 import come.ying.lifenote.service.ReminderService;
 import org.junit.jupiter.api.Test;
@@ -12,12 +16,15 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -36,6 +43,12 @@ class SummaryReminderTest extends AbstractIntegrationTest {
 
     @Autowired
     private ReminderService reminderService;
+
+    @Autowired
+    private ReminderRepository reminderRepository;
+
+    @Autowired
+    private UserRepository userRepository;
 
     private static final DateTimeFormatter HMS = DateTimeFormatter.ofPattern("HH:mm:ss");
 
@@ -161,7 +174,7 @@ class SummaryReminderTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void eveningDigestSummarisesOpenTasksAndDoesNotRepeat() throws Exception {
+    void eveningDigestSummarisesTomorrowsTasksAndDoesNotRepeat() throws Exception {
         TestUser user = createUser();
         String now = LocalTime.now(ZoneId.of("Europe/Dublin")).withSecond(0).withNano(0).format(HMS);
         auth(user, put("/api/users/me/settings")
@@ -171,10 +184,11 @@ class SummaryReminderTest extends AbstractIntegrationTest {
                                 + "\"emailRemindersEnabled\":true,\"aiModel\":\"gpt\"}"))
                 .andExpect(jsonPath("$.code").value(200));
 
-        String today = LocalDate.now(ZoneId.of("Europe/Dublin")).toString();
-        createTask(user, "open task one", today, null);
-        createTask(user, "open task two", today, null);
-        createTask(user, "finished task", today, "DONE");
+        String tomorrow = LocalDate.now(ZoneId.of("Europe/Dublin")).plusDays(1).toString();
+        createTask(user, "tomorrow task one", tomorrow, null);
+        createTask(user, "tomorrow task two", tomorrow, null);
+        createTask(user, "finished tomorrow", tomorrow, "DONE");
+        createTask(user, "today's leftover", LocalDate.now(ZoneId.of("Europe/Dublin")).toString(), null);
 
         reminderService.generateEveningReminders();
         reminderService.generateEveningReminders();   // the per-minute job may overlap
@@ -184,10 +198,17 @@ class SummaryReminderTest extends AbstractIntegrationTest {
                 .andReturn();
         Map<?, ?> digest = (Map<?, ?>) dataList(list).get(0);
         assertEquals("EVENING", digest.get("type"));
-        assertEquals("You still have unfinished tasks", digest.get("title"));
+        assertEquals("2 tasks due tomorrow", digest.get("title"));
         String body = digest.get("body").toString();
-        assertTrue(body.contains("2 unfinished tasks"), body);
-        verify(reminderEmailService, times(1)).send(any());
+        assertTrue(body.contains("tomorrow task one"), body);
+        assertTrue(body.contains("tomorrow task two"), body);
+        assertFalse(body.contains("today's leftover"), body);
+        assertFalse(body.contains("finished tomorrow"), body);
+        // Scoped to this user's digest row: the shared test database holds other
+        // users whose default 21:00 evening time may also be due right now.
+        String digestId = digest.get("id").toString();
+        verify(reminderEmailService, times(1))
+                .send(argThat((Reminder r) -> digestId.equals(r.getId().toString())));
     }
 
     @Test
@@ -214,6 +235,50 @@ class SummaryReminderTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.length()").value(0));
         auth(user, get("/api/reminders"))
                 .andExpect(jsonPath("$.data[0].read").value(true));
+    }
+
+    @Test
+    void yesterdayRemindersArePurgedWhenTheNextDigestFires() throws Exception {
+        TestUser user = createUser();
+        // evening time = now so the pass runs today
+        String now = LocalTime.now(ZoneId.of("Europe/Dublin")).withSecond(0).withNano(0).format(HMS);
+        auth(user, put("/api/users/me/settings")
+                        .contentType("application/json")
+                        .content("{\"timeZone\":\"Europe/Dublin\","
+                                + "\"eveningReminderTime\":\"" + now + "\","
+                                + "\"emailRemindersEnabled\":true,\"aiModel\":\"gpt\"}"))
+                .andExpect(jsonPath("$.code").value(200));
+
+        UUID userId = userRepository.findByEmail(user.email()).orElseThrow().getId();
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Dublin"));
+
+        // one old row (read) and one from before today (unread): both must go
+        reminderRepository.save(stubReminder(userId, today.minusDays(3), "old read"));
+        reminderRepository.save(stubReminder(userId, today.minusDays(1), "old unread"));
+        // today's and tomorrow's rows must survive the purge
+        reminderRepository.save(stubReminder(userId, today, "today's digest"));
+        reminderRepository.save(stubReminder(userId, today.plusDays(1), "due tomorrow"));
+
+        reminderService.generateEveningReminders();
+
+        List<?> rows = dataList(auth(user, get("/api/reminders")).andReturn());
+        List<String> titles = rows.stream()
+                .map(r -> ((Map<?, ?>) r).get("title").toString())
+                .toList();
+        assertEquals(2, titles.size(), titles.toString());
+        assertTrue(titles.contains("today's digest"), titles.toString());
+        assertTrue(titles.contains("due tomorrow"), titles.toString());
+    }
+
+    private Reminder stubReminder(UUID userId, LocalDate remindForDate, String title) {
+        Reminder r = new Reminder();
+        r.setUserId(userId);
+        r.setType(ReminderType.EVENING);
+        r.setRemindForDate(remindForDate);
+        r.setTitle(title);
+        r.setBody(title);
+        r.setRead(true);
+        return r;
     }
 
     // ---------- settings ----------

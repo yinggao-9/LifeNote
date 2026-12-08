@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -24,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -32,7 +34,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * Rule-based counts, the daily series, and the cached-LLM paragraph contract:
- * success caches once, failure degrades to null and caches nothing.
+ * success caches once per set of numbers, a data change regenerates, failure
+ * degrades to null and caches nothing.
  */
 class SummaryServiceTest {
 
@@ -43,7 +46,7 @@ class SummaryServiceTest {
 
     private final UUID userId = UUID.randomUUID();
     private final SummaryService service =
-            new SummaryService(tasks, postponements, cache, llm);
+            new SummaryService(tasks, postponements, cache, llm, new RateLimitService(0));
 
     private static Task task(TaskStatus status, LocalDate due) {
         Task t = new Task();
@@ -144,17 +147,55 @@ class SummaryServiceTest {
     void llmSuccessIsCachedAndSecondCallSkipsTheModel() {
         stubTasks(List.of());
         stubLogs(List.of());
-        when(cache.findByUserIdAndMonth(any(UUID.class), anyString()))
-                .thenReturn(Optional.empty(), Optional.of(cachedRow("Cached paragraph.")));
+        AtomicReference<SummaryLlmCache> store = stubCacheStore();
         stubLlmReply("Fresh paragraph.");
 
         SummaryResponse first = service.summary(userId, "2026-11");
         SummaryResponse second = service.summary(userId, "2026-11");
 
         assertEquals("Fresh paragraph.", first.getLlmSummary());
-        assertEquals("Cached paragraph.", second.getLlmSummary());
+        assertEquals("Fresh paragraph.", second.getLlmSummary(),
+                "unchanged numbers must be answered from the cache");
         verify(llm, times(1)).chat(anyString(), anyString(), any());
         verify(cache, times(1)).save(any(SummaryLlmCache.class));
+        assertNotNull(store.get().getDataFingerprint(), "the cache row records what it describes");
+    }
+
+    @Test
+    void staleParagraphIsRegeneratedWhenTheNumbersChange() {
+        stubTasks(List.of());
+        stubLogs(List.of());
+        stubCacheStore();
+        stubLlmReply("Written for an empty month.");
+        service.summary(userId, "2026-11");
+
+        stubTasks(List.of(task(TaskStatus.TODO, LocalDate.of(2026, 11, 5))));
+        stubLlmReply("Written for a month with one task.");
+        SummaryResponse after = service.summary(userId, "2026-11");
+
+        assertEquals("Written for a month with one task.", after.getLlmSummary());
+        verify(llm, times(2)).chat(anyString(), anyString(), any());
+        verify(cache, times(2)).save(any(SummaryLlmCache.class));
+    }
+
+    @Test
+    void legacyCachedParagraphWithoutFingerprintIsRegenerated() {
+        // rows written before the fingerprint column existed carry no
+        // fingerprint and must not be trusted (the stale-paragraph bug)
+        stubTasks(List.of(task(TaskStatus.DONE, LocalDate.of(2026, 12, 1))));
+        stubLogs(List.of());
+        SummaryLlmCache legacy = cachedRow("December closed with no tasks recorded.");
+        when(cache.findByUserIdAndMonth(any(UUID.class), anyString()))
+                .thenReturn(Optional.of(legacy));
+        stubLlmReply("December closed with four tasks and one postponement.");
+
+        SummaryResponse r = service.summary(userId, "2026-12");
+
+        assertEquals("December closed with four tasks and one postponement.", r.getLlmSummary());
+        verify(llm, times(1)).chat(anyString(), anyString(), any());
+        verify(cache, times(1)).save(legacy);
+        assertEquals("December closed with four tasks and one postponement.", legacy.getContent(),
+                "the stale row is updated in place, not duplicated");
     }
 
     @Test
@@ -170,6 +211,24 @@ class SummaryServiceTest {
         assertNull(r.getLlmSummary());
         assertEquals(0, r.getCounts().get("total"), "numbers must survive an LLM outage");
         verify(cache, never()).save(any(SummaryLlmCache.class));
+    }
+
+    @Test
+    void rateLimitedLlmDegradesToNull() {
+        stubTasks(List.of());
+        stubLogs(List.of());
+        when(cache.findByUserIdAndMonth(any(UUID.class), anyString()))
+                .thenReturn(Optional.empty());
+        stubLlmReply("Paragraph.");
+        SummaryService limited =
+                new SummaryService(tasks, postponements, cache, llm, new RateLimitService(1));
+
+        SummaryResponse first = limited.summary(userId, "2026-11");
+        SummaryResponse second = limited.summary(userId, "2026-11");
+
+        assertEquals("Paragraph.", first.getLlmSummary());
+        assertNull(second.getLlmSummary(), "over-budget calls degrade instead of failing the page");
+        verify(llm, times(1)).chat(anyString(), anyString(), any());
     }
 
     @Test
@@ -215,10 +274,25 @@ class SummaryServiceTest {
         assertNotNull(r.getTopPostponedItems().get(0).getItemId());
     }
 
+    /**
+     * Behaves like the real table: one row per user+month, saved rows are
+     * found again on the next read, so the fingerprint round-trips.
+     */
+    private AtomicReference<SummaryLlmCache> stubCacheStore() {
+        AtomicReference<SummaryLlmCache> store = new AtomicReference<>();
+        when(cache.findByUserIdAndMonth(any(UUID.class), anyString()))
+                .thenAnswer(inv -> Optional.ofNullable(store.get()));
+        doAnswer(inv -> {
+            store.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        }).when(cache).save(any(SummaryLlmCache.class));
+        return store;
+    }
+
     private SummaryLlmCache cachedRow(String content) {
         SummaryLlmCache row = new SummaryLlmCache();
         row.setUserId(userId);
-        row.setMonth("2026-11");
+        row.setMonth("2026-12");
         row.setContent(content);
         return row;
     }

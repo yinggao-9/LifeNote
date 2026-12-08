@@ -56,6 +56,25 @@ class TaskFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void quickAddParsesRelativeDatesAgainstTheClientDate() throws Exception {
+        TestUser user = createUser();
+
+        auth(user, post("/api/tasks/quick-add")
+                        .contentType("application/json")
+                        .content("{\"text\":\"Pay rent tomorrow\",\"clientDate\":\"2026-01-01\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("OK"))
+                .andExpect(jsonPath("$.data.task.dueDate").value("2026-01-02"));
+
+        auth(user, post("/api/tasks/quick-add")
+                        .contentType("application/json")
+                        .content("{\"text\":\"Buy milk tomorrow\",\"clientDate\":\"not-a-date\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("OK"))
+                .andExpect(jsonPath("$.data.task.dueDate").value(LocalDate.now().plusDays(1).toString()));
+    }
+
+    @Test
     void quickAddWithoutADateAsksForMoreInputInsteadOfSaving() throws Exception {
         TestUser user = createUser();
 
@@ -87,6 +106,41 @@ class TaskFlowTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.length()").value(0));
         auth(user, get("/api/tasks").param("status", "NOT_A_STATUS"))
                 .andExpect(jsonPath("$.code").value(1203));
+    }
+
+    @Test
+    void textSearchMatchesTitleOrNotesAcrossAllDates() throws Exception {
+        TestUser user = createUser();
+        createTask(user, "write report", "2026-12-20", null);
+        String dentist = createTask(user, "call dentist", "2026-12-22", "09:30");
+        auth(user, patch("/api/tasks/" + dentist)
+                        .contentType("application/json")
+                        .content("{\"notes\":\"bring the x-rays\"}"))
+                .andExpect(jsonPath("$.code").value(200));
+
+        // no date range: the search spans the whole history
+        auth(user, get("/api/tasks").param("q", "dentist"))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].title").value("call dentist"));
+        auth(user, get("/api/tasks"))   // no filters at all returns everything
+                .andExpect(jsonPath("$.data.length()").value(2));
+        auth(user, get("/api/tasks").param("q", "X-RAYS"))   // notes, case-insensitive
+                .andExpect(jsonPath("$.data.length()").value(1));
+        auth(user, get("/api/tasks").param("q", "report"))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].title").value("write report"));
+        auth(user, get("/api/tasks").param("q", "nothingmatches"))
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        // search narrows further with status and date filters
+        auth(user, get("/api/tasks").param("q", "dentist").param("status", "DONE"))
+                .andExpect(jsonPath("$.data.length()").value(0));
+        auth(user, get("/api/tasks").param("q", "dentist")
+                        .param("from", "2026-12-01").param("to", "2026-12-31"))
+                .andExpect(jsonPath("$.data.length()").value(1));
+        auth(user, get("/api/tasks").param("q", "dentist")
+                        .param("from", "2027-01-01").param("to", "2027-01-31"))
+                .andExpect(jsonPath("$.data.length()").value(0));
     }
 
     @Test

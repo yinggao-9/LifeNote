@@ -21,7 +21,6 @@ import { messageForCode } from '../utils/errors';
 import { fullTime, monthString } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 import SegmentedControl from '../components/SegmentedControl';
-import PushSection from '../components/PushSection';
 import TimePicker from '../components/TimePicker';
 import Avatar from '../components/Avatar';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -231,7 +230,7 @@ function StatsSection() {
 
 function AccountSection() {
   const navigate = useNavigate();
-  const { user, setUser, logout, forceLogout } = useAuth();
+  const { user, setUser, forceLogout } = useAuth();
 
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -240,7 +239,7 @@ function AccountSection() {
   const [timeZone, setTimeZone] = useState('Europe/Dublin');
   const [eveningTime, setEveningTime] = useState('21:00');
   const [emailEnabled, setEmailEnabled] = useState(false);
-  const [aiModel, setAiModel] = useState('deepseek');
+  const [aiModel, setAiModel] = useState('gpt');
   const [settingsMsg, setSettingsMsg] = useState('');
 
   const [newPassword, setNewPassword] = useState('');
@@ -261,9 +260,9 @@ function AccountSection() {
         setTimeZone(settings.timeZone || 'Europe/Dublin');
         setEveningTime(settings.eveningReminderTime ? settings.eveningReminderTime.slice(0, 5) : '21:00');
         setEmailEnabled(Boolean(settings.emailRemindersEnabled));
-        // DeepSeek is the only configured provider right now; the GPT option
-        // comes back when an OpenAI key is set on the server.
-        setAiModel('deepseek');
+        // Only 'gpt' / 'deepseek' round-trip; the stored 'default' shows as
+        // the customer-facing ChatGPT choice.
+        setAiModel(settings.aiModel === 'deepseek' ? 'deepseek' : 'gpt');
       } catch (err) {
         setError(err instanceof ApiError ? messageForCode(err.code, err.message) : 'Failed to load settings.');
       }
@@ -340,11 +339,6 @@ function AccountSection() {
       setDeleteOpen(false);
       setBusy(false);
     }
-  }
-
-  async function handleLogout() {
-    await logout();
-    navigate('/login');
   }
 
   return (
@@ -443,6 +437,7 @@ function AccountSection() {
             onChange={(e) => setAiModel(e.target.value)}
             className="mt-1.5 w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm shadow-sm focus:border-zinc-900 focus:outline-none"
           >
+            <option value="gpt">ChatGPT</option>
             <option value="deepseek">DeepSeek</option>
           </select>
         </label>
@@ -458,8 +453,6 @@ function AccountSection() {
           {settingsMsg && <span className="text-sm font-medium text-ok-600">{settingsMsg}</span>}
         </div>
       </form>
-
-      <PushSection />
 
       <form onSubmit={savePassword} className="mt-4 rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-sm">
         <h2 className="text-sm font-semibold text-zinc-700">Change password</h2>
@@ -485,14 +478,6 @@ function AccountSection() {
           {passwordMsg && <span className="text-sm font-medium text-ok-600">{passwordMsg}</span>}
         </div>
       </form>
-
-      <button
-        type="button"
-        onClick={handleLogout}
-        className="mt-4 w-full rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50"
-      >
-        Sign out
-      </button>
 
       <div className="mt-4 rounded-2xl border border-danger-100 bg-white p-5 shadow-sm">
         <h2 className="text-sm font-semibold text-danger-700">Delete account</h2>

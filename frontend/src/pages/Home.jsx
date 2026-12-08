@@ -79,7 +79,11 @@ export default function Home() {
 
   async function handleQuickAdd(e) {
     e.preventDefault();
-    if (!quickText.trim()) return;
+    if (!quickText.trim()) {
+      setFormInitial(null);
+      setFormOpen(true);
+      return;
+    }
     setQuickBusy(true);
     setError('');
     try {

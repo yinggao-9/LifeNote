@@ -36,7 +36,10 @@ public class LlmChatService {
     /**
      * The provider key for this user: their settings choice when it is
      * configured, otherwise whatever is available ("default" and unknown
-     * values land here too - older rows never got migrated).
+     * values land here too - older rows never got migrated). The UI's
+     * "ChatGPT" choice is stored as "gpt"; with no OpenAI key configured
+     * it resolves to DeepSeek here, so the customer-facing option never
+     * breaks the pipeline.
      */
     public String preferredModelFor(UUID userId) {
         String preferred = settingsRepository.findById(userId)

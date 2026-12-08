@@ -13,7 +13,8 @@ public enum ErrorCode {
     SYSTEM_ERROR(1005, "An unexpected error occurred."),
     EMAIL_ALREADY_REGISTERED(1006, "This email is already registered."),
     INVALID_TIME_ZONE(1007, "Invalid time zone format. Please use a standard time zone such as Asia/Shanghai"),
-    INVALID_AI_MODEL(1008, "is not an available model");
+    INVALID_AI_MODEL(1008, "is not an available model"),
+    AI_RATE_LIMITED(1110, "Too many AI requests. Try again in a minute.");
     private final Integer code;
     private final String msg;
 }

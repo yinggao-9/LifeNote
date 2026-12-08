@@ -99,6 +99,26 @@ class LlmChatServiceTest {
         assertEquals("deepseek", preferred);
     }
 
+    @Test
+    void chatgptOptionIsServedByDeepseekWhenNoOpenAiKeyIsConfigured() {
+        // the customer-facing "ChatGPT" choice is stored as "gpt"; without an
+        // OpenAI key the pipeline must serve it from DeepSeek, not break
+        UserSetting row = new UserSetting();
+        row.setAiModel("gpt");
+        when(settings.findById(any(UUID.class))).thenReturn(Optional.of(row));
+        ChatClient deepseek = answering("hello from deepseek");
+        Map<String, LlmClient> clients = new LinkedHashMap<>();
+        clients.put("deepseek", new LlmClient("deepseek", "deepseek-chat", deepseek));
+
+        LlmChatService svc = service(clients);
+        String preferred = svc.preferredModelFor(UUID.randomUUID());
+        LlmChatService.Reply reply = svc.chat(preferred, "system", NOOP);
+
+        assertEquals("deepseek", preferred);
+        assertEquals("hello from deepseek", reply.text());
+        assertEquals("deepseek", reply.provider());
+    }
+
     // ---------- chat / fallback ----------
 
     @Test

@@ -19,6 +19,7 @@ const CODE_MESSAGES = {
   1107: 'Every item needs a title and a due date.',
   1108: 'Nothing to confirm.',
   1109: 'Please check your input.',
+  1110: 'Too many AI requests. Try again in a minute.',
   1201: 'Task not found.',
   1202: 'The new date must be in the future and different from the current one.',
   1203: 'Unknown status.',

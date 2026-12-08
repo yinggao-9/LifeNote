@@ -1,9 +1,10 @@
 import client from './client';
+import { todayString } from '../utils/format';
 
 // Task endpoints. PATCH semantics: fields left null are unchanged.
 
-export function listTasks({ from, to, status } = {}) {
-  return client.get('/tasks', { params: { from, to, status } });
+export function listTasks({ from, to, status, q } = {}) {
+  return client.get('/tasks', { params: { from, to, status, q } });
 }
 
 export function getTask(id) {
@@ -27,7 +28,9 @@ export function postponeTask(id, payload) {
 }
 
 export function quickAdd(text) {
-  return client.post('/tasks/quick-add', { text });
+  // clientDate: the user's local "today" so relative dates ("tomorrow") parse
+  // against the client clock, not the server's timezone.
+  return client.post('/tasks/quick-add', { text, clientDate: todayString() });
 }
 
 // ICS export returns raw calendar bytes, not the JSON envelope.

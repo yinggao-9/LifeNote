@@ -44,6 +44,15 @@ public class SummaryLlmCache {
     @Column(nullable = false)
     private String content;
 
+    /**
+     * Fingerprint of the numbers this paragraph was written from.
+     * When it no longer matches the current numbers the paragraph
+     * is regenerated; NULL means it predates fingerprints and is
+     * treated as stale.
+     */
+    @Column(name = "data_fingerprint", length = 64)
+    private String dataFingerprint;
+
     @NotNull
     @Column(name = "generated_at", nullable = false)
     private OffsetDateTime generatedAt = OffsetDateTime.now();

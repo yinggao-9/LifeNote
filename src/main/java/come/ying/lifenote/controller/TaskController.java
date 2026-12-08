@@ -53,13 +53,14 @@ public class TaskController {
         return ApiResponse.success(taskService.create(BaseContext.getCurrentId(), request));
     }
 
-    /** List / calendar range; from, to and status are all optional. */
+    /** List / calendar range; from, to, status and q are all optional. */
     @GetMapping
     public ApiResponse<List<TaskResponse>> list(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String status) {
-        return ApiResponse.success(taskService.list(BaseContext.getCurrentId(), from, to, status));
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String q) {
+        return ApiResponse.success(taskService.list(BaseContext.getCurrentId(), from, to, status, q));
     }
 
     /** Detail view, includes 10-minute temporary source links. */
@@ -105,7 +106,7 @@ public class TaskController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) throws IOException {
         UUID userId = BaseContext.getCurrentId();
-        List<Task> tasks = taskService.rawList(userId, from, to, null);   // entities, not DTOs
+        List<Task> tasks = taskService.rawList(userId, from, to, null, null);   // entities, not DTOs
         byte[] ics = icsExportService.build(tasks);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, "text/calendar; charset=utf-8")

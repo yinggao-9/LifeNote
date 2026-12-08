@@ -16,6 +16,7 @@ import org.mockito.ArgumentCaptor;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -151,24 +152,24 @@ class ReminderServiceTest {
     @Test
     void eveningDigestFiresOnceAtTheConfiguredMinute() {
         UUID userId = UUID.randomUUID();
+        LocalDate tomorrow = LocalDate.now(ZoneId.of("UTC")).plusDays(1);
         LocalTime nowUtc = LocalTime.now(ZoneId.of("UTC")).withSecond(0).withNano(0);
         when(settings.findAll())
                 .thenReturn(List.of(setting(userId, "UTC", nowUtc)));
         when(reminders.existsByUserIdAndRemindForDateAndType(
                 any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
                 .thenReturn(false);
-        Task open = dueTask(userId, LocalDate.now(ZoneId.of("UTC")));
-        when(tasks.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
-                any(UUID.class), eq(TaskStatus.TODO), any(LocalDate.class)))
-                .thenReturn(List.of(open));
+        when(tasks.findByUserIdAndDueDateAndStatus(userId, tomorrow, TaskStatus.TODO))
+                .thenReturn(List.of(dueTask(userId, tomorrow)));
 
         service.generateEveningReminders();
 
         ArgumentCaptor<Reminder> captor = ArgumentCaptor.forClass(Reminder.class);
         verify(reminders, times(1)).save(captor.capture());
         assertEquals(ReminderType.EVENING, captor.getValue().getType());
-        assertEquals("You still have unfinished tasks", captor.getValue().getTitle());
-        assertTrue(captor.getValue().getBody().contains("1 unfinished task"));
+        assertEquals("1 task due tomorrow", captor.getValue().getTitle());
+        assertTrue(captor.getValue().getBody().contains("Due tomorrow:"), captor.getValue().getBody());
+        assertTrue(captor.getValue().getBody().contains("task due " + tomorrow), captor.getValue().getBody());
         verify(email, times(1)).send(any(Reminder.class));
         verify(webPush, times(1)).send(any(Reminder.class));
     }
@@ -176,29 +177,88 @@ class ReminderServiceTest {
     @Test
     void eveningDigestSkipsUsersWhoseTimeHasNotCome() {
         UUID userId = UUID.randomUUID();
-        LocalTime later = LocalTime.now(ZoneId.of("UTC")).plusHours(3).withSecond(0).withNano(0);
+        // "3 hours from now" wraps past midnight near the end of the day and
+        // would stop being "later"; judge in a zone where the local clock is
+        // well before evening instead.
+        LocalTime nowUtc = LocalTime.now(ZoneId.of("UTC"));
+        ZoneId zone = ZoneId.of("UTC");
+        LocalTime later = nowUtc.plusHours(3).withSecond(0).withNano(0);
+        if (!nowUtc.isBefore(later)) {
+            zone = ZoneId.ofOffset("GMT", ZoneOffset.ofHours(-4));
+            later = LocalTime.now(zone).plusHours(3).withSecond(0).withNano(0);
+        }
         when(settings.findAll())
-                .thenReturn(List.of(setting(userId, "UTC", later)));
+                .thenReturn(List.of(setting(userId, zone.getId(), later)));
 
         service.generateEveningReminders();
 
+        verify(reminders, never()).save(any(Reminder.class));
+        verify(reminders, never()).deleteByUserIdAndRemindForDateBefore(any(UUID.class), any(LocalDate.class));
+    }
+
+    // ---------- one-day retention ----------
+
+    @Test
+    void eveningPassPurgesEverythingBeforeToday() {
+        UUID userId = UUID.randomUUID();
+        LocalTime nowUtc = LocalTime.now(ZoneId.of("UTC")).withSecond(0).withNano(0);
+        when(settings.findAll())
+                .thenReturn(List.of(setting(userId, "UTC", nowUtc)));
+        // today's digest already exists: no new row, but the purge still runs
+        when(reminders.existsByUserIdAndRemindForDateAndType(
+                any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
+                .thenReturn(true);
+
+        service.generateEveningReminders();
+
+        verify(reminders, times(1))
+                .deleteByUserIdAndRemindForDateBefore(userId, LocalDate.now(ZoneId.of("UTC")));
+        verify(reminders, never()).save(any(Reminder.class));
+    }
+
+    @Test
+    void quietDaysStillPurgeOldReminders() {
+        // nothing due tomorrow -> no digest, but yesterday's rows must go anyway
+        UUID userId = UUID.randomUUID();
+        LocalDate tomorrow = LocalDate.now(ZoneId.of("UTC")).plusDays(1);
+        LocalTime nowUtc = LocalTime.now(ZoneId.of("UTC")).withSecond(0).withNano(0);
+        when(settings.findAll())
+                .thenReturn(List.of(setting(userId, "UTC", nowUtc)));
+        when(reminders.existsByUserIdAndRemindForDateAndType(
+                any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
+                .thenReturn(false);
+        when(tasks.findByUserIdAndDueDateAndStatus(userId, tomorrow, TaskStatus.TODO))
+                .thenReturn(List.of());
+
+        service.generateEveningReminders();
+
+        verify(reminders, times(1))
+                .deleteByUserIdAndRemindForDateBefore(eq(userId), any(LocalDate.class));
         verify(reminders, never()).save(any(Reminder.class));
     }
 
     @Test
     void eveningDigestCatchesUpWhenTheExactMinuteWasMissed() {
-        // configured time already passed earlier today -> still generated
+        // configured time already passed earlier today -> still generated.
+        // Near the end of the UTC day "3 hours ago" wraps past midnight and
+        // stops being "earlier today", so judge in a zone where the local
+        // clock is well into the evening instead.
+        LocalTime nowUtc = LocalTime.now(ZoneId.of("UTC"));
+        ZoneId zone = ZoneId.of("UTC");
+        LocalTime earlier = nowUtc.minusHours(3).withSecond(0).withNano(0);
+        if (!earlier.isBefore(nowUtc)) {
+            zone = ZoneId.ofOffset("GMT", ZoneOffset.ofHours(-4));
+            earlier = LocalTime.now(zone).minusHours(3).withSecond(0).withNano(0);
+        }
         UUID userId = UUID.randomUUID();
-        LocalTime earlier = LocalTime.now(ZoneId.of("UTC")).minusHours(3).withSecond(0).withNano(0);
+        LocalDate tomorrow = LocalDate.now(zone).plusDays(1);
         when(settings.findAll())
-                .thenReturn(List.of(setting(userId, "UTC", earlier)));
+                .thenReturn(List.of(setting(userId, zone.getId(), earlier)));
         when(reminders.existsByUserIdAndRemindForDateAndType(
                 any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
                 .thenReturn(false);
-        Task open = dueTask(userId, LocalDate.now(ZoneId.of("UTC")).minusDays(1));
-        when(tasks.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
-                any(UUID.class), eq(TaskStatus.TODO), any(LocalDate.class)))
-                .thenReturn(List.of(open));
+        when(tasks.findByUserIdAndDueDateAndStatus(userId, tomorrow, TaskStatus.TODO))
+                .thenReturn(List.of(dueTask(userId, tomorrow)));
 
         service.generateEveningReminders();
 
@@ -221,42 +281,47 @@ class ReminderServiceTest {
     }
 
     @Test
-    void eveningBodyCountsOpenAndOverdueTasks() {
+    void eveningBodyListsTomorrowTasksWithTimeAndPlace() {
         UUID userId = UUID.randomUUID();
+        LocalDate tomorrow = LocalDate.now(ZoneId.of("UTC")).plusDays(1);
         LocalTime nowUtc = LocalTime.now(ZoneId.of("UTC")).withSecond(0).withNano(0);
         when(settings.findAll())
                 .thenReturn(List.of(setting(userId, "UTC", nowUtc)));
         when(reminders.existsByUserIdAndRemindForDateAndType(
                 any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
                 .thenReturn(false);
-        LocalDate today = LocalDate.now(ZoneId.of("UTC"));
-        when(tasks.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
-                any(UUID.class), eq(TaskStatus.TODO), any(LocalDate.class)))
-                .thenReturn(List.of(
-                        dueTask(userId, today.minusDays(3)),
-                        dueTask(userId, today.minusDays(1)),
-                        dueTask(userId, today)));
+        Task early = dueTask(userId, tomorrow);
+        early.setDueTime(java.time.LocalTime.of(9, 30));
+        Task late = dueTask(userId, tomorrow);
+        late.setTitle("hand in essay");
+        late.setPlace("Student desk");
+        late.setDocumentsToBring(List.of("printed form"));
+        when(tasks.findByUserIdAndDueDateAndStatus(userId, tomorrow, TaskStatus.TODO))
+                .thenReturn(List.of(late, early));   // deliberately out of order
 
         service.generateEveningReminders();
 
         ArgumentCaptor<Reminder> captor = ArgumentCaptor.forClass(Reminder.class);
         verify(reminders).save(captor.capture());
         String body = captor.getValue().getBody();
-        assertTrue(body.contains("3 unfinished tasks"), body);
-        assertTrue(body.contains("2 overdue"), body);
+        assertTrue(body.contains("Due tomorrow:"), body);
+        // sorted by due time: the 09:30 task comes first
+        assertTrue(body.indexOf("09:30") < body.indexOf("hand in essay"), body);
+        assertTrue(body.contains("Student desk"), body);
+        assertTrue(body.contains("printed form"), body);
     }
 
     @Test
-    void eveningDigestStaysSilentWhenNothingIsOpen() {
+    void eveningDigestStaysSilentWhenNothingIsDueTomorrow() {
         UUID userId = UUID.randomUUID();
+        LocalDate tomorrow = LocalDate.now(ZoneId.of("UTC")).plusDays(1);
         LocalTime nowUtc = LocalTime.now(ZoneId.of("UTC")).withSecond(0).withNano(0);
         when(settings.findAll())
                 .thenReturn(List.of(setting(userId, "UTC", nowUtc)));
         when(reminders.existsByUserIdAndRemindForDateAndType(
                 any(UUID.class), any(LocalDate.class), eq(ReminderType.EVENING)))
                 .thenReturn(false);
-        when(tasks.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
-                any(UUID.class), eq(TaskStatus.TODO), any(LocalDate.class)))
+        when(tasks.findByUserIdAndDueDateAndStatus(userId, tomorrow, TaskStatus.TODO))
                 .thenReturn(List.of());
 
         service.generateEveningReminders();

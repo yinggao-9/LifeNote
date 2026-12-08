@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { syncPushSubscription } from '../utils/push';
 import Logo from './Logo';
 import Avatar from './Avatar';
+import ReminderBell from './ReminderBell';
 import TabBar from './TabBar';
 import TaskDetailSheet from './TaskDetailSheet';
 import CandidateReviewSheet from './CandidateReviewSheet';
@@ -34,6 +35,7 @@ export default function Layout() {
             <span className="text-lg font-bold tracking-tight text-zinc-900">LifeNote</span>
           </Link>
           <div className="flex items-center gap-2">
+            <ReminderBell />
             <Link
               to="/me"
               className="flex items-center gap-2 rounded-full border border-zinc-200 bg-white py-1 pl-1 pr-3 transition hover:bg-zinc-50"

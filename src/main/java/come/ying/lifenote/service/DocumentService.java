@@ -46,6 +46,7 @@ public class DocumentService {
     private final PdfTextExtractor pdfTextExtractor;
     private final AiExtractionService aiExtractionService;
     private final AiRunService aiRunService;
+    private final RateLimitService rateLimitService;
 
     public DocumentService(DocumentRepository documentRepository,
                            TaskCandidateRepository candidateRepository,
@@ -54,7 +55,8 @@ public class DocumentService {
                            S3StorageService s3StorageService,
                            PdfTextExtractor pdfTextExtractor,
                            AiExtractionService aiExtractionService,
-                           AiRunService aiRunService) {
+                           AiRunService aiRunService,
+                           RateLimitService rateLimitService) {
         this.documentRepository = documentRepository;
         this.candidateRepository = candidateRepository;
         this.taskRepository = taskRepository;
@@ -63,12 +65,14 @@ public class DocumentService {
         this.pdfTextExtractor = pdfTextExtractor;
         this.aiExtractionService = aiExtractionService;
         this.aiRunService = aiRunService;
+        this.rateLimitService = rateLimitService;
     }
 
     // ================================================================
     // submit
     // ================================================================
     public DocumentSubmitResponse submit(UUID userId, MultipartFile file, String text) {
+        rateLimitService.checkAiRequest(userId);
         boolean hasFile = file != null && !file.isEmpty();
         boolean hasText = text != null && !text.isBlank();
 
@@ -374,6 +378,7 @@ public class DocumentService {
     // re-extract (another AI call on the same material)
     // ================================================================
     public DocumentSubmitResponse reextract(UUID userId, UUID docId) {
+        rateLimitService.checkAiRequest(userId);
         Document doc = owned(userId, docId);
         if (doc.getStatus() == DocumentStatus.CONFIRMED) {
             throw new BusinessException(1102, "Already confirmed, cannot re-extract.");

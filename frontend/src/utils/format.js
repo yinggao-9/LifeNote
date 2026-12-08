@@ -74,3 +74,15 @@ export function daysInMonth(monthStr) {
     return `${y}-${String(m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`;
   });
 }
+
+// The Monday-to-Sunday week containing the date, as 'yyyy-MM-dd' strings.
+export function daysInWeek(dateString) {
+  const start = parseDate(dateString);
+  const offset = (start.getDay() + 6) % 7;
+  start.setDate(start.getDate() - offset);
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(start);
+    day.setDate(day.getDate() + i);
+    return toDateString(day);
+  });
+}

@@ -50,6 +50,9 @@ app:
     vapid-public-key: ${VAPID_PUBLIC_KEY:}
     vapid-private-key: ${VAPID_PRIVATE_KEY:}
     subject: ${VAPID_SUBJECT:mailto:lifenote@localhost}
+  ai:
+    # AI calls a user may make per minute (proposal 2.6); 0 disables the limit
+    rate-limit-per-minute: ${AI_RATE_LIMIT_PER_MINUTE:10}
   s3:
     region: ${AWS_REGION:eu-north-1}
     access-key: ${AWS_ACCESS_KEY:}

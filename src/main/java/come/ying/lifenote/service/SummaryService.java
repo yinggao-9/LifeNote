@@ -12,7 +12,11 @@ import come.ying.lifenote.repository.TaskRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -31,15 +35,18 @@ public class SummaryService {
     private final PostponementRepository postponementRepository;
     private final SummaryLlmCacheRepository cacheRepository;
     private final LlmChatService llmChatService;
+    private final RateLimitService rateLimitService;
 
     public SummaryService(TaskRepository taskRepository,
                           PostponementRepository postponementRepository,
                           SummaryLlmCacheRepository cacheRepository,
-                          LlmChatService llmChatService) {
+                          LlmChatService llmChatService,
+                          RateLimitService rateLimitService) {
         this.taskRepository = taskRepository;
         this.postponementRepository = postponementRepository;
         this.cacheRepository = cacheRepository;
         this.llmChatService = llmChatService;
+        this.rateLimitService = rateLimitService;
     }
 
     public SummaryResponse summary(UUID userId, String month) {
@@ -123,9 +130,10 @@ public class SummaryService {
     }
 
     /**
-     * Returns the cached paragraph when there is one, otherwise asks the model
-     * once and stores the result. A failed call returns null and stores nothing,
-     * so the numbers above are never held hostage by the LLM.
+     * Returns the cached paragraph when there is one and the numbers behind it
+     * have not changed, otherwise asks the model and stores the result. A failed
+     * call returns null and stores nothing, so the numbers above are never held
+     * hostage by the LLM.
      */
     private String loadLlmParagraph(UUID userId, YearMonth ym,
                                     Map<String, Integer> counts,
@@ -133,12 +141,6 @@ public class SummaryService {
                                     int postponementCount,
                                     List<SummaryResponse.TopPostponedItem> topPostponed) {
         String month = ym.toString();
-        String cached = cacheRepository.findByUserIdAndMonth(userId, month)
-                .map(SummaryLlmCache::getContent)
-                .orElse(null);
-        if (cached != null) {
-            return cached;
-        }
 
         StringBuilder input = new StringBuilder();
         input.append("Month: ").append(month).append('\n');
@@ -153,7 +155,16 @@ public class SummaryService {
             }
         }
 
+        // the paragraph describes exactly these numbers; when any of them
+        // moves, the cached text is stale and must be written again
+        String fingerprint = fingerprint(input.toString());
+        SummaryLlmCache row = cacheRepository.findByUserIdAndMonth(userId, month).orElse(null);
+        if (row != null && fingerprint.equals(row.getDataFingerprint())) {
+            return row.getContent();
+        }
+
         try {
+            rateLimitService.checkAiRequest(userId);
             String text = llmChatService
                     .chat(llmChatService.preferredModelFor(userId), """
                             You write the closing paragraph of a monthly task report.
@@ -168,16 +179,35 @@ public class SummaryService {
                 return null;
             }
             text = text.trim();
-            SummaryLlmCache row = new SummaryLlmCache();
-            row.setUserId(userId);
-            row.setMonth(month);
+            if (row == null) {
+                row = new SummaryLlmCache();
+                row.setUserId(userId);
+                row.setMonth(month);
+            }
             row.setContent(text);
+            row.setDataFingerprint(fingerprint);
+            row.setGeneratedAt(OffsetDateTime.now());
             cacheRepository.save(row);
             return text;
         } catch (Exception e) {
             log.warn("monthly summary LLM call failed for {} {}: {}",
                     userId, month, e.getMessage());
             return null;
+        }
+    }
+
+    private static String fingerprint(String input) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
 

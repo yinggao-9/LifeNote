@@ -17,6 +17,8 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -122,10 +124,10 @@ public class ReminderService {
      * (restart, slow tick, downtime) the digest is created on the next run,
      * so every day still gets exactly one row (deduped below).
      *
-     * The nudge only fires when something is actually open - tasks due today
-     * plus anything overdue that may have been forgotten or never marked
-     * done. Quiet days stay quiet. The message is deliberately short: the
-     * point is a push/email linking back to the app, not an in-app list.
+     * The digest is tomorrow's to-do list: at 21:00 on Dec 8 it pushes the
+     * tasks due Dec 9 (time and place included). Days with nothing due
+     * tomorrow stay quiet - and today's unfinished tasks are deliberately
+     * NOT part of this push.
      */
     public void generateEveningReminders() {
         for (UserSetting setting : settingsRepository.findAll()) {
@@ -135,24 +137,30 @@ public class ReminderService {
             }
             LocalDate localToday = LocalDate.now(zoneOf(setting));
             UUID userId = setting.getId();
+            // One-day retention: the bell only ever holds today. Everything from
+            // before today goes now, read or not - and it goes even on quiet days
+            // (before the open-tasks check below), so rows never pile up.
+            reminderRepository.deleteByUserIdAndRemindForDateBefore(userId, localToday);
             if (reminderRepository.existsByUserIdAndRemindForDateAndType(
                     userId, localToday, ReminderType.EVENING)) {
                 continue;
             }
-            List<Task> open = taskRepository.findByUserIdAndStatusAndDueDateLessThanEqualOrderByDueDateAsc(
-                    userId, TaskStatus.TODO, localToday);
-            if (open.isEmpty()) {
+            List<Task> dueTomorrow = new ArrayList<>(
+                    taskRepository.findByUserIdAndDueDateAndStatus(userId, localToday.plusDays(1), TaskStatus.TODO));
+            if (dueTomorrow.isEmpty()) {
                 continue;
             }
-            long overdue = open.stream().filter(t -> t.getDueDate().isBefore(localToday)).count();
+            dueTomorrow.sort(Comparator.comparing(Task::getDueTime,
+                    Comparator.nullsLast(Comparator.naturalOrder())));
 
             Reminder reminder = new Reminder();
             reminder.setUserId(userId);
             reminder.setTaskId(null);
             reminder.setType(ReminderType.EVENING);
             reminder.setRemindForDate(localToday);
-            reminder.setTitle(truncate("You still have unfinished tasks", 200));
-            reminder.setBody(eveningBody(open.size(), overdue));
+            reminder.setTitle(truncate(dueTomorrow.size() + " task"
+                    + (dueTomorrow.size() == 1 ? "" : "s") + " due tomorrow", 200));
+            reminder.setBody(tomorrowBody(dueTomorrow));
             reminder.setRead(false);
             reminderRepository.save(reminder);
             emailService.send(reminder);
@@ -182,14 +190,22 @@ public class ReminderService {
         return body.toString().stripTrailing();
     }
 
-    private static String eveningBody(int openCount, long overdueCount) {
-        StringBuilder body = new StringBuilder("You have ")
-                .append(openCount)
-                .append(" unfinished task").append(openCount == 1 ? "" : "s");
-        if (overdueCount > 0) {
-            body.append(" (").append(overdueCount).append(" overdue)");
+    /** Tomorrow's to-do list: one line per task with the details that matter. */
+    private static String tomorrowBody(List<Task> dueTomorrow) {
+        StringBuilder body = new StringBuilder("Due tomorrow:");
+        for (Task task : dueTomorrow) {
+            body.append("\n- ");
+            if (task.getDueTime() != null) {
+                body.append(task.getDueTime()).append(' ');
+            }
+            body.append(task.getTitle());
+            if (task.getPlace() != null && !task.getPlace().isBlank()) {
+                body.append(" (").append(task.getPlace()).append(')');
+            }
+            if (task.getDocumentsToBring() != null && !task.getDocumentsToBring().isEmpty()) {
+                body.append(" - bring ").append(String.join(", ", task.getDocumentsToBring()));
+            }
         }
-        body.append(". Open LifeNote to review them.");
         return body.toString();
     }
 

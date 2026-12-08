@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { createTask, exportIcs, listTasks, quickAdd } from '../api/tasks';
+import { listTasks } from '../api/tasks';
 import { listPostponements } from '../api/boards';
 import { ApiError } from '../api/client';
 import { messageForCode } from '../utils/errors';
@@ -12,9 +12,7 @@ import {
   toDateString,
 } from '../utils/format';
 import { onDataChanged } from '../utils/events';
-import { useToast } from '../context/ToastContext';
 import TaskCard from '../components/TaskCard';
-import TaskFormModal from '../components/TaskFormModal';
 import SegmentedControl from '../components/SegmentedControl';
 import Spinner from '../components/Spinner';
 import EmptyState from '../components/EmptyState';
@@ -22,13 +20,16 @@ import ErrorBanner from '../components/ErrorBanner';
 
 const STATUS_OPTIONS = ['TODO', 'DONE', 'CANCELLED', 'POSTPONED'];
 
-// Tasks: filterable list of tasks plus the postpone history log.
+// Tasks: searchable, filterable list of tasks plus the postpone history log.
+// All task creation lives on Home - this page only finds and inspects.
 export default function Tasks() {
-  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [tab, setTab] = useState(params.get('tab') === 'history' ? 'history' : 'list');
 
-  // List view state. Backend defaults to "today only" when range is omitted.
+  // List view state. From/to default to today; clearing a field removes
+  // that bound (an empty pair searches the whole history).
+  const [q, setQ] = useState('');
+  const [query, setQuery] = useState('');
   const [from, setFrom] = useState(todayString());
   const [to, setTo] = useState(todayString());
   const [status, setStatus] = useState('');
@@ -43,24 +44,29 @@ export default function Tasks() {
   const [postponements, setPostponements] = useState([]);
   const [histLoading, setHistLoading] = useState(true);
 
-  const [quickText, setQuickText] = useState('');
-  const [quickBusy, setQuickBusy] = useState(false);
-  const [formOpen, setFormOpen] = useState(false);
-  const [formInitial, setFormInitial] = useState(null);
-  const [formBusy, setFormBusy] = useState(false);
+  // Debounce the search box so typing does not fire a request per keystroke.
+  useEffect(() => {
+    const id = setTimeout(() => setQuery(q.trim()), 250);
+    return () => clearTimeout(id);
+  }, [q]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const rows = await listTasks({ from, to, status: status || undefined });
+      const rows = await listTasks({
+        from: from || undefined,
+        to: to || undefined,
+        status: status || undefined,
+        q: query || undefined,
+      });
       setTasks(rows);
     } catch (err) {
       setError(err instanceof ApiError ? messageForCode(err.code, err.message) : 'Failed to load tasks.');
     } finally {
       setLoading(false);
     }
-  }, [from, to, status]);
+  }, [from, to, status, query]);
 
   const loadHistory = useCallback(async () => {
     setHistLoading(true);
@@ -94,60 +100,6 @@ export default function Tasks() {
     setParams(next, { replace: true });
   }
 
-  async function handleQuickAdd(e) {
-    e.preventDefault();
-    if (!quickText.trim()) return;
-    setQuickBusy(true);
-    setError('');
-    try {
-      const res = await quickAdd(quickText.trim());
-      if (res.status === 'OK') {
-        setQuickText('');
-        toast.success('Task created.');
-        loadList();
-      } else {
-        setFormInitial({
-          title: res.title || '',
-          dueDate: res.dueDate || todayString(),
-          dueTime: res.dueTime || '',
-        });
-        setFormOpen(true);
-      }
-    } catch (err) {
-      setError(err instanceof ApiError ? messageForCode(err.code, err.message) : 'Quick add failed.');
-    } finally {
-      setQuickBusy(false);
-    }
-  }
-
-  async function handleCreate(payload) {
-    setFormBusy(true);
-    try {
-      await createTask(payload);
-      setFormOpen(false);
-      setFormInitial(null);
-      toast.success('Task created.');
-      loadList();
-    } finally {
-      setFormBusy(false);
-    }
-  }
-
-  async function handleExport() {
-    setError('');
-    try {
-      const blob = await exportIcs({ from, to });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'lifenote.ics';
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof ApiError ? messageForCode(err.code, err.message) : 'Export failed.');
-    }
-  }
-
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -168,23 +120,17 @@ export default function Tasks() {
 
       {tab === 'list' ? (
         <>
-          <form onSubmit={handleQuickAdd} className="mt-2 flex gap-2">
+          <div className="mt-2">
             <input
-              type="text"
-              value={quickText}
-              onChange={(e) => setQuickText(e.target.value)}
-              maxLength={500}
-              placeholder='Quick add, e.g. "buy milk tomorrow at 10am"'
-              className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm shadow-sm transition focus:border-zinc-900 focus:outline-none"
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              maxLength={200}
+              placeholder='Search tasks, e.g. "dentist"'
+              aria-label="Search tasks"
+              className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm shadow-sm transition focus:border-zinc-900 focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={quickBusy}
-              className="shrink-0 rounded-xl bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-black disabled:opacity-50"
-            >
-              {quickBusy ? '...' : 'Add'}
-            </button>
-          </form>
+          </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
             <label className="text-xs font-medium text-zinc-500">
@@ -222,31 +168,14 @@ export default function Tasks() {
             </label>
           </div>
 
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setFormInitial(null);
-                setFormOpen(true);
-              }}
-              className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50"
-            >
-              New task
-            </button>
-            <button
-              type="button"
-              onClick={handleExport}
-              className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50"
-            >
-              Export .ics
-            </button>
-          </div>
-
           {loading ? (
             <Spinner />
           ) : tasks.length === 0 ? (
             <div className="mt-6">
-              <EmptyState title="No tasks in this range" hint="Try widening the date range." />
+              <EmptyState
+                title="No tasks found"
+                hint="Try different keywords, or clear or widen the date range."
+              />
             </div>
           ) : (
             <div className="mt-5 space-y-2.5">
@@ -332,17 +261,6 @@ export default function Tasks() {
           )}
         </>
       )}
-
-      <TaskFormModal
-        open={formOpen}
-        initial={formInitial}
-        busy={formBusy}
-        onClose={() => {
-          setFormOpen(false);
-          setFormInitial(null);
-        }}
-        onSubmit={handleCreate}
-      />
     </div>
   );
 }

@@ -6,6 +6,8 @@ jwt:
 app:
   scheduling:
     enabled: false
+  ai:
+    rate-limit-per-minute: 0
   s3:
     access-key: test-access-key
     secret-key: test-secret-key

@@ -40,7 +40,7 @@ export default function DocHistorySheet({ open, onClose, onPick }) {
   }, [open, load]);
 
   return (
-    <Sheet open={open} onClose={onClose} variant="bottom" title="Submission history">
+    <Sheet open={open} onClose={onClose} variant="center" title="Submission history">
       <ErrorBanner message={error} onDismiss={() => setError('')} />
       {loading ? (
         <Spinner />

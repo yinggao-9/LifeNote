@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -60,7 +61,7 @@ public class TaskService {
             throw new BusinessException(1109, "Text is empty or too long.");
         }
 
-        QuickAddParser.Parsed p = QuickAddParser.parse(text, LocalDate.now());
+        QuickAddParser.Parsed p = QuickAddParser.parse(text, resolveReferenceDate(request.getClientDate()));
 
         // no date (or no title) yet: do not create anything, hand the partial
         // parse back as NEED_INPUT so the front end can ask - a normal branch, not an error
@@ -76,6 +77,23 @@ public class TaskService {
         Task task = newTask(userId, p.title(), p.dueDate(), p.dueTime(), TaskSource.QUICK);
         taskRepository.save(task);
         return QuickAddResponse.builder().status("OK").task(TaskResponse.from(task)).build();
+    }
+
+    /**
+     * Relative dates ("today", "tomorrow") must be parsed against the client's
+     * local date, not the server's clock, or tasks land on the wrong day board
+     * when the server runs in a different timezone. Falls back to the server
+     * date when the client did not send a usable one.
+     */
+    private LocalDate resolveReferenceDate(String clientDate) {
+        if (clientDate == null || clientDate.isBlank()) {
+            return LocalDate.now();
+        }
+        try {
+            return LocalDate.parse(clientDate);
+        } catch (DateTimeParseException e) {
+            return LocalDate.now();
+        }
     }
 
     // ================================================================
@@ -95,34 +113,35 @@ public class TaskService {
     // ================================================================
     // list / calendar range
     // ================================================================
-    public List<TaskResponse> list(UUID userId, LocalDate from, LocalDate to, String status) {
-        return rawList(userId, from, to, status).stream()
+    public List<TaskResponse> list(UUID userId, LocalDate from, LocalDate to, String status, String q) {
+        return rawList(userId, from, to, status, q).stream()
                 .map(TaskResponse::from)
                 .toList();
     }
 
     /**
      * Shared range query: the list view wants DTOs, the .ics export
-     * wants entities. Defaults: from = today, to = from (so no params = today);
-     * a reversed range is silently swapped (dragging a calendar selection backwards
-     * is common); unknown status string = 1203.
+     * wants entities. Every filter is optional: no dates means the whole
+     * history, no q means no text filter. A reversed range is silently
+     * swapped (dragging a calendar selection backwards is common);
+     * unknown status string = 1203.
      */
-    public List<Task> rawList(UUID userId, LocalDate from, LocalDate to, String status) {
-        LocalDate f = from != null ? from : LocalDate.now();
-        LocalDate t = to != null ? to : f;
-        if (t.isBefore(f)) {
+    public List<Task> rawList(UUID userId, LocalDate from, LocalDate to, String status, String q) {
+        TaskStatus st = null;
+        if (status != null && !status.isBlank()) {
+            try {
+                st = TaskStatus.valueOf(status.trim().toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new BusinessException(1203, "Unknown status: " + status);
+            }
+        }
+        LocalDate f = from;
+        LocalDate t = to;
+        if (f != null && t != null && t.isBefore(f)) {
             LocalDate tmp = f; f = t; t = tmp;
         }
-        if (status == null || status.isBlank()) {
-            return taskRepository.findByUserIdAndDueDateBetweenOrderByDueDateAscDueTimeAsc(userId, f, t);
-        }
-        TaskStatus st;
-        try {
-            st = TaskStatus.valueOf(status.trim().toUpperCase());
-        } catch (IllegalArgumentException e) {
-            throw new BusinessException(1203, "Unknown status: " + status);
-        }
-        return taskRepository.findByUserIdAndDueDateBetweenAndStatusOrderByDueDateAscDueTimeAsc(userId, f, t, st);
+        String query = q == null || q.isBlank() ? null : q.trim();
+        return taskRepository.search(userId, f, t, st, query);
     }
 
     // ================================================================
