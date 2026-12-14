@@ -25,9 +25,6 @@ frontend/dev-dist/
 # Coursework paperwork and report/presentation assets - never push
 *.docx
 *.pptx
-docs/presentation/
-docs/report-figures/
 
-# Local-only tools
-tools/
-frontend/scripts/make-presentation.mjs
+# Everything that is not application code (reports, figures, tools, study material)
+extras/

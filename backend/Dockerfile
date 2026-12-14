@@ -1,5 +1,5 @@
 # Backend image: builds the Spring Boot jar and runs it on a JRE.
-# Build context is the repo root: docker build -t lifenote-backend .
+# Build context is this directory: docker build -t lifenote-backend backend
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 

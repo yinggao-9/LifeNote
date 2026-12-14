@@ -1,8 +1,10 @@
 spring:
-  # loads local-secrets.yml (JWT key + AWS keys); the file lives at the project root so it
+  # loads local-secrets.yml (JWT key + AWS keys); the file lives in backend/ so it
   # stays out of git and out of the packaged jar. "optional" keeps startup working without it.
+  # Both locations are tried so the app finds it whether it is started from the
+  # repository root or from backend/.
   config:
-    import: optional:file:local-secrets.yml
+    import: "optional:file:local-secrets.yml,optional:file:backend/local-secrets.yml"
   autoconfigure:
     # DeepSeek's starter aborts startup when no api-key is configured, so its
     # ChatClient is built by hand in AiConfig instead. The chat-client

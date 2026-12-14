@@ -6,7 +6,7 @@
 #   docker compose -f docker-compose.prod.yml up -d
 #
 # Local smoke test without a registry: build images first
-#   docker build -t lifenote-backend .
+#   docker build -t lifenote-backend backend
 #   docker build -t lifenote-frontend frontend
 # then the default image names below apply.
 services:

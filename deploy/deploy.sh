@@ -37,7 +37,7 @@ registry() {
 
 build() {
   echo ">> building backend image: ${BACKEND_IMAGE}"
-  docker build -t "${BACKEND_IMAGE}" .
+  docker build -t "${BACKEND_IMAGE}" backend
   echo ">> building frontend image: ${FRONTEND_IMAGE}"
   docker build -t "${FRONTEND_IMAGE}" frontend
 }
